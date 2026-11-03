@@ -88,6 +88,10 @@ echo "Recordings Directory: ${RECORDINGS_DIR}"
 echo "Data Directory: ${DATA_DIR}"
 echo "Commercial Detection: ${ENABLE_COMMERCIAL_DETECTION}"
 echo "Comskip Args: ${COMSKIP_ARGS}"
+case "${COMSKIP_PATH:-}" in
+    *comskip-rebase) echo "Comskip Rebase: ${COMSKIP_REBASE:-true}" ;;
+    *)               echo "Comskip Rebase: off (COMSKIP_PATH=${COMSKIP_PATH:-unset})" ;;
+esac
 echo "Log Level: ${LOG_LEVEL}"
 echo "Single-File Recordings: ${SINGLE_FILE_RECORDINGS}"
 echo "Password: $([ -n "${UHF_PASSWORD}" ] && echo set || echo NOT SET)"

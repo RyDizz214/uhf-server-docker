@@ -87,6 +87,7 @@ All settings live in `.env`. See [example.env](example.env) for the full list.
 | `HOST_RECORDINGS_DIR` | `./uhf-recordings` | Where recordings are stored on the host. |
 | `HOST_UHF_DATA_DIR` | `./uhf-data` | Where the server database is stored on the host. Keep it, or schedules are lost. |
 | `UHF_ENABLE_COMMERCIAL_DETECTION` | `true` | Run Comskip on each finished recording so the apps can skip ad breaks. |
+| `COMSKIP_REBASE` | `true` | Rebase recordings in which ffmpeg was restarted onto one timeline before Comskip runs, so their commercial breaks come out right. See [Commercial breaks after a stream drop](#commercial-breaks-after-a-stream-drop). |
 | `UHF_SINGLE_FILE_RECORDINGS` | `false` | Merge each finished recording into one `index.ts`. Playback and downloads are unchanged. The merge briefly needs twice the recording's size in free disk space. |
 | `TZ` | `America/New_York` | Time zone, used for recurring recordings. |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warning`, `error` or `critical`. |
@@ -186,6 +187,23 @@ limit is reached, usually because another device is still playing a channel from
 
 **Commercial detection doesn't run.** Make sure `UHF_ENABLE_COMMERCIAL_DETECTION=true`.
 Detection starts when a recording finishes and takes a few minutes.
+
+### Commercial breaks after a stream drop
+
+Since 2.2.0, when a stream stalls, UHF Server restarts ffmpeg and carries on in the same
+recording. Each restart's timestamps begin again at zero, and Comskip reads every jump back
+as a rewind: it only really analyses the last part, and the cut list comes out with breaks
+out of order or ending before they start.
+
+The image works around this. Its `comskip-rebase` wrapper (`COMSKIP_PATH` points at it)
+checks the recording's playlist first. If ffmpeg was restarted, it copies the parts onto one
+continuous timeline that matches the playlist (a stream copy, a few seconds per hour of
+video, using about the recording's size in temporary disk space), drops the bogus
+reconnect segments, and runs Comskip on that. The cut list is written where the server
+expects it. Recordings without a restart go to Comskip unchanged, and if anything goes
+wrong the wrapper falls back to running Comskip on the original file. Its notes appear in
+`docker compose logs uhf-server` prefixed `comskip-rebase:`. Set `COMSKIP_REBASE=false` to
+turn it off.
 
 **Keep the host awake during recordings.** Uncomment the D-Bus socket mount in
 `docker-compose.yml`. The container then wraps the server in `systemd-inhibit`. Without that

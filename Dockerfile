@@ -211,9 +211,11 @@ RUN set -eux; \
     rm -f /tmp/uhf-server.zip; \
     find /app -maxdepth 2 -type f \( -name "*.sh" -o -name "uhf-server" -o -name "*.bin" \) -exec chmod +x {} + || true
 
-# Copy entrypoint
+# Copy entrypoint, and the Comskip wrapper that rebases recordings whose ffmpeg
+# was restarted mid-programme (see comskip-rebase.sh; COMSKIP_PATH points at it)
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
-RUN chmod +x /usr/local/bin/entrypoint.sh
+COPY comskip-rebase.sh /usr/local/bin/comskip-rebase
+RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/comskip-rebase
 
 # Image metadata
 LABEL org.opencontainers.image.title="UHF Server" \
@@ -228,7 +230,9 @@ ENV TZ=America/New_York \
     UHF_RECORDINGS_DIR=/recordings \
     UHF_DATA_DIR=/var/lib/uhf-server \
     UHF_ENABLE_COMMERCIAL_DETECTION=true \
-    COMSKIP_ARGS=--ini
+    COMSKIP_ARGS=--ini \
+    COMSKIP_PATH=/usr/local/bin/comskip-rebase \
+    COMSKIP_REBASE=true
 
 # Expose port
 EXPOSE 8000
