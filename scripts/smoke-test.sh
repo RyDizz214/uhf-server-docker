@@ -44,10 +44,15 @@ print(f"== UHF Server {d['version']}: ffmpeg={d['ffmpeg_available']} comskip={d[
 assert d["ffmpeg_available"] and d["comskip_available"], "ffmpeg or comskip unavailable"
 EOF
 
-CODE="$(curl -s -m 5 -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
-    -d '{"password":"wrong","device_id":"smoke-test"}' "http://127.0.0.1:${PORT}/auth/password-login")"
+login() {
+    curl -s -m 5 -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+        -d "{\"server_password\":\"$1\",\"device_id\":\"smoke-test\"}" "http://127.0.0.1:${PORT}/auth/password-login"
+}
+CODE="$(login wrong)"
 [ "${CODE}" = "401" ] || fail "wrong password returned HTTP ${CODE}, expected 401"
-echo "== Password enforced (wrong password -> 401)"
+CODE="$(login smoke-test)"
+[ "${CODE}" = "200" ] || fail "correct password returned HTTP ${CODE}, expected 200"
+echo "== Password enforced (wrong -> 401, correct -> 200)"
 
 # Capture the log first: with pipefail, `docker logs | grep -q` fails when grep
 # exits early and docker logs gets SIGPIPE.
@@ -60,6 +65,20 @@ docker exec "${NAME}" ffmpeg -v error -f lavfi -i testsrc2=size=1280x720:rate=30
 docker exec "${NAME}" ffmpeg -v error -f lavfi -i testsrc2=size=640x360:rate=30 \
     -t 3 -c:v libx265 -preset ultrafast -f mpegts /tmp/smoke-x265.ts || fail "x265 encode"
 echo "== x264 and x265 encodes OK"
+
+# DASH input needs libxml2. Writing DASH doesn't, so make a sample and read it back.
+docker exec "${NAME}" sh -c 'mkdir -p /tmp/dash && cd /tmp/dash &&
+    ffmpeg -v error -nostdin -f lavfi -i testsrc2=size=640x360:rate=30 -t 5 -c:v libx264 -preset veryfast -f dash live.mpd &&
+    ffmpeg -v error -nostdin -i live.mpd -c copy -f null -' || fail "DASH input"
+echo "== DASH input OK"
+
+# AV1 without a GPU needs libdav1d, in ffmpeg (thumbnails) and in Comskip's own FFmpeg.
+# The image has no AV1 encoder to make a sample with, so check that both have it.
+docker exec "${NAME}" sh -c 'ffmpeg -hide_banner -decoders 2>/dev/null' >"${TMP}/decoders.txt"
+grep -q ' libdav1d ' "${TMP}/decoders.txt" || fail "ffmpeg has no libdav1d"
+docker exec "${NAME}" ldd /usr/local/bin/comskip >"${TMP}/comskip-ldd.txt"
+grep -q 'libdav1d.* => /' "${TMP}/comskip-ldd.txt" || fail "Comskip has no libdav1d"
+echo "== AV1 decoding available (ffmpeg and Comskip)"
 
 # Comskip exits 0 when it finds commercials and 1 when it finds none; anything else is an error.
 set +e

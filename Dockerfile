@@ -70,6 +70,13 @@ RUN git clone --depth=1 https://github.com/xiph/opus.git /tmp/opus \
     && ./configure --prefix=/usr/local --disable-shared \
     && make -j"$(nproc)" && make install
 
+# libxml2: the dash demuxer (.mpd sources, UHF Server 2.3.0+) is only built with it.
+# libdav1d: FFmpeg's own AV1 decoder needs a GPU, so without this AV1 recordings
+# get no thumbnail. Kept in their own layer so the codec builds above stay cached.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libxml2-dev libdav1d-dev \
+    && rm -rf /var/lib/apt/lists/*
+
 # FFmpeg (pinned to match the host ffmpeg; set FFMPEG_VERSION=latest for newest stable)
 RUN set -eux; \
     if [ "${FFMPEG_VERSION}" = "latest" ]; then \
@@ -93,6 +100,7 @@ RUN set -eux; \
         --enable-openssl \
         --enable-libx264 --enable-libx265 --enable-libfdk_aac \
         --enable-libvpx --enable-libopus --enable-libass --enable-libfreetype \
+        --enable-libxml2 --enable-libdav1d \
         --disable-debug --disable-doc; \
     make -j"$(nproc)" && make install && hash -r
 
@@ -106,12 +114,13 @@ ARG COMSKIP_VERSION=latest
 # Comskip 0.83 uses AVCodecContext.ticks_per_frame, which FFmpeg 8 removed, so
 # it can't build against 26.04's system FFmpeg. Link it statically against a
 # minimal decode-only FFmpeg 7.1 instead; the binary then needs no libav* at runtime.
+# libdav1d (shared) lets it read AV1 recordings without a GPU.
 ARG COMSKIP_FFMPEG_VERSION=7.1.5
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     git curl ca-certificates pkg-config xz-utils nasm \
     build-essential autoconf automake libtool \
-    libargtable2-dev \
+    libargtable2-dev libdav1d-dev \
     && rm -rf /var/lib/apt/lists/*
 
 RUN set -eux; \
@@ -123,7 +132,8 @@ RUN set -eux; \
         --enable-static --disable-shared --enable-pic \
         --disable-autodetect --disable-programs --disable-doc \
         --disable-network --disable-encoders --disable-muxers \
-        --disable-avdevice --disable-avfilter; \
+        --disable-avdevice --disable-avfilter \
+        --enable-libdav1d; \
     make -j"$(nproc)" && make install
 
 # Fetch and build Comskip at a stable release tag by default; fall back to master if lookup fails
@@ -154,7 +164,7 @@ RUN set -eux; \
 FROM ubuntu:26.04
 
 ARG DEBIAN_FRONTEND=noninteractive
-ARG UHF_SERVER_VERSION=2.2.1
+ARG UHF_SERVER_VERSION=2.3.0
 # Set by buildx for each platform (amd64, arm64). UHF_SERVER_ARCH overrides it.
 ARG TARGETARCH
 ARG UHF_SERVER_ARCH=
@@ -165,6 +175,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libx11-6 libxext6 libxrender1 libxfixes3 libxi6 libxrandr2 \
     libnuma1 libstdc++6 libssl3t64 \
     libass9 libfreetype6 libfribidi0 libharfbuzz0b libfontconfig1 libpng16-16t64 \
+    libxml2-16 libdav1d7 \
     libsdl2-2.0-0 libsdl1.2debian libvdpau1 \
     ocl-icd-libopencl1 \
     dbus-user-session systemd \
@@ -220,7 +231,7 @@ RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/comskip-rebase
 # Image metadata
 LABEL org.opencontainers.image.title="UHF Server" \
       org.opencontainers.image.description="UHF Server with FFmpeg and Comskip in Docker" \
-      org.opencontainers.image.version="2.2.1" \
+      org.opencontainers.image.version="2.3.0" \
       org.opencontainers.image.source="https://github.com/rydizz214/uhf-server-docker" \
       org.opencontainers.image.url="https://github.com/rydizz214/uhf-server-docker"
 

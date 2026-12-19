@@ -7,8 +7,9 @@ Comskip, and serves recordings to the UHF apps and to its own web app.
 The pre-built image is published to GitHub Container Registry for Intel/AMD (`amd64`) and ARM
 (`arm64`) and ships:
 
-* **UHF Server 2.2.1**
-* **FFmpeg 9.0.2**, built from source with x264, x265, fdk-aac, libvpx and opus
+* **UHF Server 2.3.0**
+* **FFmpeg 9.0.2**, built from source with x264, x265, fdk-aac, libvpx and opus,
+  plus DASH (`.mpd`) input and AV1 decoding
 * **Comskip 0.83**, built from source for commercial detection
 * **Ubuntu 26.04 LTS** base
 
@@ -25,14 +26,14 @@ optional overlay that uses the host's ffmpeg instead of the bundled one.
 Pull the image and run it. No clone needed:
 
 ```bash
-docker pull ghcr.io/rydizz214/uhf-server-docker:2.2.1
+docker pull ghcr.io/rydizz214/uhf-server-docker:2.3.0
 
 docker run -d --init --name uhf-server --restart unless-stopped \
   -p 8000:8000 \
   -e UHF_PASSWORD=change-me \
   -v /path/to/recordings:/recordings \
   -v /path/to/uhf-data:/var/lib/uhf-server \
-  ghcr.io/rydizz214/uhf-server-docker:2.2.1
+  ghcr.io/rydizz214/uhf-server-docker:2.3.0
 ```
 
 Replace the two `/path/to/...` folders with real ones on your host and pick your own password.
@@ -91,7 +92,7 @@ All settings live in `.env`. See [example.env](example.env) for the full list.
 | `UHF_SINGLE_FILE_RECORDINGS` | `false` | Merge each finished recording into one `index.ts`. Playback and downloads are unchanged. The merge briefly needs twice the recording's size in free disk space. |
 | `TZ` | `America/New_York` | Time zone, used for recurring recordings. |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warning`, `error` or `critical`. |
-| `IMAGE_TAG` | `2.2.1` | Image version to run. |
+| `IMAGE_TAG` | `2.3.0` | Image version to run. |
 
 Recordings are stored as HLS, one folder per recording. Each folder holds an `index.m3u8`
 playlist, its segments (or a single `index.ts`), the Comskip cut list, a thumbnail and an
@@ -190,20 +191,20 @@ Detection starts when a recording finishes and takes a few minutes.
 
 ### Commercial breaks after a stream drop
 
-Since 2.2.0, when a stream stalls, UHF Server restarts ffmpeg and carries on in the same
-recording. Each restart's timestamps begin again at zero, and Comskip reads every jump back
-as a rewind: it only really analyses the last part, and the cut list comes out with breaks
-out of order or ending before they start.
+When a stream drops, UHF Server restarts ffmpeg and carries on in the same recording. In 2.2.x
+each restart's timestamps began again at zero, and Comskip read every jump back as a rewind: it
+only really analysed the last part, and the cut list came out with breaks out of order or ending
+before they started. UHF Server 2.3.0 keeps the timestamps continuous, which fixes the cause.
 
-The image works around this. Its `comskip-rebase` wrapper (`COMSKIP_PATH` points at it)
-checks the recording's playlist first. If ffmpeg was restarted, it copies the parts onto one
-continuous timeline that matches the playlist (a stream copy, a few seconds per hour of
-video, using about the recording's size in temporary disk space), drops the bogus
-reconnect segments, and runs Comskip on that. The cut list is written where the server
-expects it. Recordings without a restart go to Comskip unchanged, and if anything goes
-wrong the wrapper falls back to running Comskip on the original file. Its notes appear in
-`docker compose logs uhf-server` prefixed `comskip-rebase:`. Set `COMSKIP_REBASE=false` to
-turn it off.
+The image still includes its earlier workaround, which also covers recordings begun on
+2.2.x. Its `comskip-rebase` wrapper (`COMSKIP_PATH` points at it) checks the recording's
+playlist first. If ffmpeg was restarted, it copies the parts onto one continuous timeline
+that matches the playlist (a stream copy, a few seconds per hour of video, using about the
+recording's size in temporary disk space), drops the bogus reconnect segments, and runs
+Comskip on that. The cut list is written where the server expects it. Recordings without a
+restart go to Comskip unchanged, and if anything goes wrong the wrapper falls back to
+running Comskip on the original file. Its notes appear in `docker compose logs uhf-server`
+prefixed `comskip-rebase:`. Set `COMSKIP_REBASE=false` to turn it off.
 
 **Keep the host awake during recordings.** Uncomment the D-Bus socket mount in
 `docker-compose.yml`. The container then wraps the server in `systemd-inhibit`. Without that
@@ -236,9 +237,11 @@ tag is set in [build.sh](build.sh).
 
 The build has three stages:
 
-1. **FFmpeg:** x264, x265, fdk-aac, libvpx and opus, then FFmpeg itself.
+1. **FFmpeg:** x264, x265, fdk-aac, libvpx and opus, then FFmpeg itself with
+   Ubuntu's libxml2 (DASH input) and libdav1d (AV1 decoding).
 2. **Comskip:** Comskip 0.83 uses an API that FFmpeg 8 removed, so it is linked statically
-   against a small, decode-only FFmpeg 7.1. It doesn't need Ubuntu's FFmpeg at runtime.
+   against a small, decode-only FFmpeg 7.1. It doesn't need Ubuntu's FFmpeg at runtime, only
+   libdav1d, which it uses to read AV1 recordings.
 3. **Runtime:** Ubuntu 26.04 with the compiled tools, the UHF Server release zip and
    `entrypoint.sh`, which turns the `.env` settings into server arguments.
 

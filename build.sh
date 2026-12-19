@@ -12,7 +12,7 @@ set -e
 
 # Configuration
 IMAGE_REGISTRY="ghcr.io/rydizz214/uhf-server-docker"
-IMAGE_TAG="2.2.1"
+IMAGE_TAG="2.3.0"
 FULL_IMAGE="${IMAGE_REGISTRY}:${IMAGE_TAG}"
 
 # Options

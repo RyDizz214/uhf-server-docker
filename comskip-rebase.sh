@@ -2,8 +2,9 @@
 # comskip-rebase: run Comskip on a continuous timeline when a recording was
 # restarted.
 #
-# Since 2.2.0, UHF Server restarts ffmpeg when a stream stalls, and every new
-# attempt's timestamps start again at ~1.4s. Comskip treats each backwards jump
+# UHF Server 2.2.x restarts ffmpeg when a stream stalls, and every new
+# attempt's timestamps start again at ~1.4s. (2.3.0 offsets each attempt so they
+# stay continuous; there this script is harmless but no longer essential.) Comskip treats each backwards jump
 # as a rewind and only really analyses the last attempt, so index.cut comes out
 # with breaks out of order and To < From. This affects both single-file
 # recordings (index.ts) and segmented ones (index.m3u8).
